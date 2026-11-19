@@ -49,6 +49,22 @@ export function formatDateTime(date: string) {
 }
 
 export function publicUrl(path: string) {
+  if (/^(https?:\/\/|data:|\/)/.test(path)) return path;
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!base) return "/file.svg";
   return `${base}/storage/v1/object/public/pf-attachments/${path}`;
+}
+
+const gbpFormatter = new Intl.NumberFormat("en-GB", {
+  style: "currency",
+  currency: "GBP",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatCurrency(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+    return "—";
+  }
+  return gbpFormatter.format(amount);
 }

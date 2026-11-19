@@ -1,18 +1,13 @@
 import type { Metadata } from "next";
-import { Fraunces, Geist_Mono } from "next/font/google";
+import { Inter } from "next/font/google";
 import "./globals.css";
 
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
+// Cross-platform neo-grotesque fallback for non-Apple OSes; macOS/iOS render
+// native SF Pro Display & SF Pro Text first via -apple-system / BlinkMacSystemFont.
+const sfFallback = Inter({
+  variable: "--font-sf-fallback",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
   display: "swap",
 });
 
@@ -40,17 +35,8 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${fraunces.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${sfFallback.variable} h-full antialiased`}
     >
-      <head>
-        {/* Satoshi — distinctive geometric body font (Fontshare) */}
-        <link rel="preconnect" href="https://api.fontshare.com" crossOrigin="" />
-        <link
-          rel="stylesheet"
-          href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap"
-        />
-        <style>{`:root{--font-satoshi:'Satoshi'}`}</style>
-      </head>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

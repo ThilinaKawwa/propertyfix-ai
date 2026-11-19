@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import { MessageCircle, Webhook, Phone, Copy } from "lucide-react";
 import { listProperties } from "@/lib/db/queries";
+import { getSiteUrl } from "@/lib/site-url";
 import { WhatsappSimulator } from "@/components/app/whatsapp-simulator";
 import { CopyLink } from "@/components/app/copy-link";
 
 export const metadata: Metadata = { title: "Channels" };
 
 export default async function ChannelsPage() {
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const [site, properties] = await Promise.all([getSiteUrl(), listProperties()]);
   const webhookUrl = `${site}/api/whatsapp/webhook`;
-  const properties = await listProperties();
   const withPhone = properties.find((p) => p.tenant_phone);
 
   return (

@@ -40,18 +40,18 @@ export function Hero() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.05 }}
-            className="mt-5 text-4xl font-semibold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl"
+            className="mt-5 text-4xl font-semibold leading-[1.06] tracking-[-0.035em] text-balance sm:text-5xl lg:text-6xl"
           >
             Maintenance requests,{" "}
-            <span className="italic text-primary">sorted</span> before you
-            open your inbox.
+            <span className="text-primary">sorted</span> before you open your
+            inbox.
           </motion.h1>
 
           <motion.p
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.12 }}
-            className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground text-pretty"
+            className="mt-6 max-w-xl text-lg leading-[1.45] tracking-[-0.014em] text-muted-foreground text-pretty"
           >
             Tenants report an issue from their phone. PropertyFix AI asks the
             right questions, captures photos, and drafts a clean job ticket —

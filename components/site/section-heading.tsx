@@ -24,19 +24,19 @@ export function SectionHeading({
     >
       {eyebrow && (
         <Reveal>
-          <span className="inline-block text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+          <span className="inline-block text-sm font-semibold tracking-[-0.01em] text-primary">
             {eyebrow}
           </span>
         </Reveal>
       )}
       <Reveal delay={0.05}>
-        <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+        <h2 className="mt-2.5 text-3xl font-semibold leading-[1.12] tracking-[-0.028em] text-balance sm:text-4xl">
           {title}
         </h2>
       </Reveal>
       {subtitle && (
         <Reveal delay={0.1}>
-          <p className="mt-4 text-lg leading-relaxed text-muted-foreground text-pretty">
+          <p className="mt-4 text-lg leading-[1.47] tracking-[-0.014em] text-muted-foreground text-pretty">
             {subtitle}
           </p>
         </Reveal>

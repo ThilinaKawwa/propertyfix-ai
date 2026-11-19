@@ -6,6 +6,7 @@ import type {
   Landlord,
   Property,
   Ticket,
+  TicketInternalNote,
   TicketMessage,
   Attachment,
 } from "@/lib/types";
@@ -48,7 +49,13 @@ export async function getDashboardMetrics() {
   const tickets = await listTickets();
   return {
     open: tickets.filter((t) => !["resolved"].includes(t.status)).length,
-    pending: tickets.filter((t) => t.status === "pending_approval").length,
+    pending: tickets.filter(
+      (t) =>
+        t.status === "pending_approval" ||
+        (Boolean(t.auto_dispatched) &&
+          !Boolean(t.manager_approved) &&
+          t.status !== "resolved"),
+    ).length,
     urgent: tickets.filter((t) => t.urgency === "urgent" && t.status !== "resolved")
       .length,
     resolved: tickets.filter((t) => t.status === "resolved").length,
@@ -87,6 +94,7 @@ export interface TicketDetail {
   ticket: Ticket;
   property: Property | null;
   messages: TicketMessage[];
+  notes: TicketInternalNote[];
   attachments: Attachment[];
   activity: { actor: string; action: string; meta: unknown; created_at: string }[];
   contractors: Contractor[];
@@ -107,6 +115,7 @@ export async function getTicketDetail(id: string): Promise<TicketDetail | null> 
   const [
     { data: property },
     { data: messages },
+    { data: notes },
     { data: attachments },
     { data: activity },
     contractors,
@@ -117,6 +126,11 @@ export async function getTicketDetail(id: string): Promise<TicketDetail | null> 
       .select("role, content, created_at")
       .eq("ticket_id", id)
       .order("created_at", { ascending: true }),
+    supabase
+      .from("pf_ticket_notes")
+      .select("id, ticket_id, agency_id, author_name, content, created_at")
+      .eq("ticket_id", id)
+      .order("created_at", { ascending: false }),
     supabase
       .from("pf_attachments")
       .select("storage_path, mime")
@@ -138,6 +152,7 @@ export async function getTicketDetail(id: string): Promise<TicketDetail | null> 
     ticket: t,
     property: property as Property | null,
     messages: (messages as TicketMessage[]) ?? [],
+    notes: (notes as TicketInternalNote[]) ?? [],
     attachments:
       ((attachments as { storage_path: string; mime: string | null }[]) ?? []).map(
         (a) => ({ path: a.storage_path, mime: a.mime }),
@@ -147,4 +162,92 @@ export async function getTicketDetail(id: string): Promise<TicketDetail | null> 
     suggested,
     assigned,
   };
+}
+
+export interface DashboardAlert {
+  id: string;
+  ticketId: string;
+  kind: "new_ticket" | "contractor_response";
+  title: string;
+  subtitle: string;
+  urgency: Ticket["urgency"];
+  createdAt: string;
+}
+
+export async function listDashboardAlerts(): Promise<DashboardAlert[]> {
+  const supabase = await createClient();
+  const [tickets, properties, contractors, { data: rawActivity }] =
+    await Promise.all([
+      listTickets(),
+      listProperties(),
+      listContractors(),
+      supabase
+        .from("pf_activity_log")
+        .select("ticket_id, actor, action, created_at")
+        .order("created_at", { ascending: false }),
+    ]);
+
+  const ticketMap = new Map(tickets.map((t) => [t.id, t]));
+  const propMap = new Map(properties.map((p) => [p.id, p]));
+  const contractorMap = new Map(contractors.map((c) => [c.id, c]));
+
+  const formatProp = (propertyId: string) => {
+    const p = propMap.get(propertyId);
+    if (!p) return "Property";
+    return p.unit_label ? `${p.unit_label} · ${p.address_line}` : p.address_line;
+  };
+
+  const alerts: DashboardAlert[] = [];
+  const activity =
+    (rawActivity as {
+      ticket_id: string;
+      actor: string;
+      action: string;
+      created_at: string;
+    }[]) ?? [];
+
+  // 1. Contractor responses (e.g. attendance confirmations)
+  for (const entry of activity) {
+    if (
+      entry.actor !== "contractor" &&
+      entry.action !== "confirmed_attendance"
+    ) {
+      continue;
+    }
+    const ticket = ticketMap.get(entry.ticket_id);
+    if (!ticket) continue;
+
+    const contractor = ticket.assigned_contractor_id
+      ? contractorMap.get(ticket.assigned_contractor_id)
+      : null;
+
+    alerts.push({
+      id: `contractor:${ticket.id}:${entry.created_at}`,
+      ticketId: ticket.id,
+      kind: "contractor_response",
+      title: `${contractor?.name ?? "Contractor"} confirmed attendance`,
+      subtitle: `${ticket.title ?? "Maintenance job"} · ${formatProp(ticket.property_id)}`,
+      urgency: ticket.urgency,
+      createdAt: entry.created_at,
+    });
+  }
+
+  // 2. New maintenance tickets (exclude already-resolved tickets unless recent)
+  for (const ticket of tickets) {
+    if (ticket.status === "resolved") continue;
+    const channelTag = ticket.channel === "whatsapp" ? "WhatsApp" : "Web";
+    alerts.push({
+      id: `ticket:${ticket.id}`,
+      ticketId: ticket.id,
+      kind: "new_ticket",
+      title: ticket.title ?? "New maintenance report",
+      subtitle: `${formatProp(ticket.property_id)} · via ${channelTag}`,
+      urgency: ticket.urgency,
+      createdAt: ticket.created_at,
+    });
+  }
+
+  return alerts
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 20);
 }

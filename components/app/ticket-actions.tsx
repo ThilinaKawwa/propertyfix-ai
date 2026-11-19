@@ -2,8 +2,18 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Send, CheckCircle2 } from "lucide-react";
-import { approveDispatch, resolveTicket } from "@/lib/actions/agency";
+import {
+  Loader2,
+  Send,
+  CheckCircle2,
+  ShieldCheck,
+  Zap,
+} from "lucide-react";
+import {
+  approveDispatch,
+  approveTicket,
+  resolveTicket,
+} from "@/lib/actions/agency";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -20,11 +30,13 @@ export function TicketActions({
   ticket,
   contractors,
   suggestedId,
+  assignedContractorName,
   site,
 }: {
   ticket: Ticket;
   contractors: Contractor[];
   suggestedId: string | null;
+  assignedContractorName?: string | null;
   site: string;
 }) {
   const router = useRouter();
@@ -49,6 +61,17 @@ export function TicketActions({
       if (res?.error) toast.error(res.error);
       else {
         toast.success("Dispatched — brief sent to contractor");
+        router.refresh();
+      }
+    });
+  }
+
+  function onApproveTicketOnly() {
+    startTransition(async () => {
+      const res = await approveTicket(ticket.id);
+      if (res?.error) toast.error(res.error);
+      else {
+        toast.success("Ticket approved by manager");
         router.refresh();
       }
     });
@@ -108,27 +131,71 @@ export function TicketActions({
     );
   }
 
-  // Dispatched / confirmed: show dispatch link + resolve
+  // Dispatched / confirmed: show manager approval card (if auto-dispatched), dispatch link + resolve
   if (ticket.status === "dispatched" || ticket.status === "confirmed") {
     const dispatchUrl = `${site}/dispatch/${ticket.dispatch_token}`;
+    const needsManagerApproval =
+      Boolean(ticket.auto_dispatched) && !Boolean(ticket.manager_approved);
+
     return (
-      <div className="rounded-2xl border border-border bg-card p-5">
-        <div className="flex items-center gap-2 text-sm font-semibold text-primary">
-          <CheckCircle2 className="h-4 w-4" />
-          {ticket.status === "confirmed" ? "Contractor confirmed" : "Dispatched"}
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Share this contractor link (in production this is sent automatically):
-        </p>
-        <p className="mt-2 break-all rounded-lg bg-secondary/60 px-3 py-2 font-mono text-xs">
-          {dispatchUrl}
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <CopyLink url={dispatchUrl} label="Copy contractor link" />
-          <Button size="sm" variant="secondary" onClick={onResolve} disabled={pending}>
-            {pending && <Loader2 className="h-4 w-4 animate-spin" />}
-            Mark resolved
-          </Button>
+      <div className="space-y-4">
+        {needsManagerApproval && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+            <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+              <Zap className="h-4 w-4 text-amber-600" />
+              Manager approval required
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-amber-800">
+              This low-risk minor issue was auto-dispatched
+              {assignedContractorName ? ` to ${assignedContractorName}` : ""}.
+              Review the brief and approve the ticket to sign off.
+            </p>
+            <Button
+              className="mt-4 w-full"
+              onClick={onApproveTicketOnly}
+              disabled={pending}
+            >
+              {pending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="h-4 w-4" />
+              )}
+              Approve ticket
+            </Button>
+          </div>
+        )}
+
+        <div className="rounded-2xl border border-border bg-card p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+              <CheckCircle2 className="h-4 w-4" />
+              {ticket.status === "confirmed" ? "Contractor confirmed" : "Dispatched"}
+            </div>
+            {ticket.auto_dispatched && ticket.manager_approved && (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Approved
+              </span>
+            )}
+          </div>
+          {assignedContractorName && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Assigned to <span className="font-medium text-foreground">{assignedContractorName}</span>
+            </p>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground">
+            Share this contractor link (in production this is sent automatically):
+          </p>
+          <p className="mt-2 break-all rounded-lg bg-secondary/60 px-3 py-2 font-mono text-xs">
+            {dispatchUrl}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <CopyLink url={dispatchUrl} label="Copy contractor link" />
+            <Button size="sm" variant="secondary" onClick={onResolve} disabled={pending}>
+              {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Mark resolved
+            </Button>
+          </div>
         </div>
       </div>
     );

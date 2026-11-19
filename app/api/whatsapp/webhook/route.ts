@@ -1,5 +1,9 @@
 import { createAnonClient } from "@/lib/supabase/anon";
 import { generateTriageReply, classifyTicket } from "@/lib/ai/triage";
+import {
+  notifyManagersOfHighUrgencyTicket,
+  resolveRequestOrigin,
+} from "@/lib/notifications/email";
 import type { TicketMessage } from "@/lib/types";
 
 // Twilio-compatible WhatsApp inbound webhook.
@@ -84,10 +88,23 @@ export async function POST(request: Request) {
   // Finalize on explicit intent or after enough detail.
   if (DONE_RE.test(body) || tenantTurns >= 4) {
     const classification = await classifyTicket(msgs);
-    await supabase.rpc("pf_finalize_ticket", {
+    const { data: finData } = await supabase.rpc("pf_finalize_ticket", {
       p_status_token: statusToken,
       p_payload: classification,
     });
+    const ticketIdFallback =
+      finData && typeof finData === "object" && "ticket_id" in finData
+        ? String((finData as { ticket_id?: string }).ticket_id ?? "")
+        : undefined;
+
+    await notifyManagersOfHighUrgencyTicket({
+      statusToken,
+      origin: resolveRequestOrigin(request),
+      channel: "whatsapp",
+      classification,
+      ticketIdFallback: ticketIdFallback || undefined,
+    });
+
     return twiml(
       "Thank you — I've logged everything and sent it to your property manager. They'll arrange a contractor and you'll get updates here. 👍",
     );

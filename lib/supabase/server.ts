@@ -1,9 +1,17 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { createMockServerClient } from "@/lib/supabase/mock-store";
 
 // Next 16: cookies() is async.
 export async function createClient() {
   const cookieStore = await cookies();
+
+  if (!isSupabaseConfigured()) {
+    return createMockServerClient(cookieStore) as unknown as ReturnType<
+      typeof createServerClient
+    >;
+  }
 
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

@@ -1,10 +1,12 @@
 "use server";
 
+import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getTicketDetail } from "@/lib/db/queries";
 import { generateLandlordSummary } from "@/lib/ai/triage";
 import { pf_token } from "@/lib/token";
+import type { TicketInternalNote } from "@/lib/types";
 
 export interface ActionState {
   error?: string;
@@ -117,6 +119,7 @@ export async function approveDispatch(ticketId: string, contractorId: string) {
       status: "dispatched",
       assigned_contractor_id: contractorId || null,
       dispatch_token: dispatchToken,
+      manager_approved: true,
       updated_at: new Date().toISOString(),
     })
     .eq("id", ticketId);
@@ -154,6 +157,7 @@ export async function resolveTicket(ticketId: string) {
     .update({
       status: "resolved",
       landlord_summary: summary,
+      manager_approved: true,
       updated_at: new Date().toISOString(),
     })
     .eq("id", ticketId);
@@ -168,5 +172,254 @@ export async function resolveTicket(ticketId: string) {
 
   revalidatePath(`/dashboard/tickets/${ticketId}`);
   revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+const VALID_TICKET_STATUSES = new Set<string>([
+  "intake",
+  "pending_approval",
+  "dispatched",
+  "confirmed",
+  "resolved",
+]);
+
+export async function bulkUpdateTicketStatus(
+  ticketIds: string[],
+  status: "intake" | "pending_approval" | "dispatched" | "confirmed" | "resolved",
+): Promise<ActionState> {
+  const uniqueIds = Array.from(new Set(ticketIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return { error: "Select at least one ticket." };
+  if (!VALID_TICKET_STATUSES.has(status)) return { error: "Invalid status." };
+
+  const supabase = await createClient();
+  const aid = await agencyId();
+  if (!aid) return { error: "No agency found." };
+
+  const now = new Date().toISOString();
+  const { error } = await supabase
+    .from("pf_tickets")
+    .update({ status, updated_at: now })
+    .in("id", uniqueIds)
+    .eq("agency_id", aid);
+
+  if (error) return { error: error.message };
+
+  await supabase.from("pf_activity_log").insert(
+    uniqueIds.map((ticketId) => ({
+      ticket_id: ticketId,
+      agency_id: aid,
+      actor: "manager",
+      action: `status_changed_to_${status}`,
+      meta: { status, bulk: true },
+    })),
+  );
+
+  for (const id of uniqueIds) {
+    revalidatePath(`/dashboard/tickets/${id}`);
+  }
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function bulkDeleteTickets(
+  ticketIds: string[],
+): Promise<ActionState> {
+  const uniqueIds = Array.from(new Set(ticketIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return { error: "Select at least one ticket." };
+
+  const supabase = await createClient();
+  const aid = await agencyId();
+  if (!aid) return { error: "No agency found." };
+
+  // Remove child rows first for databases without ON DELETE CASCADE.
+  await Promise.all([
+    supabase.from("pf_ticket_messages").delete().in("ticket_id", uniqueIds),
+    supabase.from("pf_ticket_notes").delete().in("ticket_id", uniqueIds),
+    supabase.from("pf_attachments").delete().in("ticket_id", uniqueIds),
+    supabase.from("pf_activity_log").delete().in("ticket_id", uniqueIds),
+  ]);
+
+  const { error } = await supabase
+    .from("pf_tickets")
+    .delete()
+    .in("id", uniqueIds)
+    .eq("agency_id", aid);
+
+  if (error) return { error: error.message };
+
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function updateAutoDispatchSetting(
+  enabled: boolean,
+): Promise<ActionState> {
+  const supabase = await createClient();
+  const aid = await agencyId();
+  if (!aid) return { error: "No agency found." };
+
+  const { error } = await supabase
+    .from("pf_agencies")
+    .update({ auto_dispatch_enabled: enabled })
+    .eq("id", aid);
+
+  if (error) return { error: error.message };
+
+  revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function approveTicket(ticketId: string): Promise<ActionState> {
+  const supabase = await createClient();
+  const aid = await agencyId();
+  if (!aid) return { error: "No agency found." };
+
+  const { error } = await supabase
+    .from("pf_tickets")
+    .update({
+      manager_approved: true,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", ticketId)
+    .eq("agency_id", aid);
+
+  if (error) return { error: error.message };
+
+  await supabase.from("pf_activity_log").insert({
+    ticket_id: ticketId,
+    agency_id: aid,
+    actor: "manager",
+    action: "approved_ticket",
+    meta: { post_auto_dispatch: true },
+  });
+
+  revalidatePath(`/dashboard/tickets/${ticketId}`);
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function updateTicketEstimatedCost(
+  ticketId: string,
+  estimatedCost: number | null,
+): Promise<ActionState> {
+  let normalized: number | null = null;
+  if (estimatedCost !== null) {
+    if (
+      typeof estimatedCost !== "number" ||
+      !Number.isFinite(estimatedCost) ||
+      estimatedCost < 0
+    ) {
+      return { error: "Enter a valid non-negative estimated cost." };
+    }
+    if (estimatedCost > 1_000_000) {
+      return { error: "Estimated cost cannot exceed £1,000,000." };
+    }
+    normalized = Math.round(estimatedCost * 100) / 100;
+  }
+
+  const supabase = await createClient();
+  const aid = await agencyId();
+  if (!aid) return { error: "No agency found." };
+
+  const { error } = await supabase
+    .from("pf_tickets")
+    .update({
+      estimated_cost: normalized,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", ticketId)
+    .eq("agency_id", aid);
+
+  if (error) return { error: error.message };
+
+  await supabase.from("pf_activity_log").insert({
+    ticket_id: ticketId,
+    agency_id: aid,
+    actor: "manager",
+    action:
+      normalized === null ? "cleared_estimated_cost" : "updated_estimated_cost",
+    meta: { estimated_cost: normalized },
+  });
+
+  revalidatePath(`/dashboard/tickets/${ticketId}`);
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function addInternalNote(
+  ticketId: string,
+  rawContent: string,
+): Promise<{ error?: string; ok?: boolean; note?: TicketInternalNote }> {
+  const content = rawContent.trim();
+  if (!content) return { error: "Write a note before saving." };
+  if (content.length > 2000) {
+    return { error: "Internal notes must be 2,000 characters or fewer." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Sign in to add internal notes." };
+
+  const { data: profile } = await supabase
+    .from("pf_profiles")
+    .select("agency_id, full_name")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const aid = profile?.agency_id ?? null;
+  if (!aid) return { error: "No agency found." };
+
+  const { data: ticket } = await supabase
+    .from("pf_tickets")
+    .select("id")
+    .eq("id", ticketId)
+    .eq("agency_id", aid)
+    .maybeSingle();
+
+  if (!ticket) return { error: "Ticket not found." };
+
+  const authorName =
+    (profile?.full_name as string | null)?.trim() ||
+    (user.user_metadata?.full_name as string | undefined)?.trim() ||
+    user.email ||
+    "Property manager";
+
+  const note: TicketInternalNote = {
+    id: randomUUID(),
+    ticket_id: ticketId,
+    agency_id: aid,
+    author_name: authorName,
+    content,
+    created_at: new Date().toISOString(),
+  };
+
+  const { error } = await supabase.from("pf_ticket_notes").insert(note);
+  if (error) return { error: error.message };
+
+  revalidatePath(`/dashboard/tickets/${ticketId}`);
+  return { ok: true, note };
+}
+
+export async function deleteInternalNote(
+  ticketId: string,
+  noteId: string,
+): Promise<ActionState> {
+  const supabase = await createClient();
+  const aid = await agencyId();
+  if (!aid) return { error: "No agency found." };
+
+  const { error } = await supabase
+    .from("pf_ticket_notes")
+    .delete()
+    .eq("id", noteId)
+    .eq("ticket_id", ticketId)
+    .eq("agency_id", aid);
+
+  if (error) return { error: error.message };
+
+  revalidatePath(`/dashboard/tickets/${ticketId}`);
   return { ok: true };
 }

@@ -1,3 +1,4 @@
+import { ShieldCheck, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   statusClass,
@@ -31,6 +32,32 @@ export function UrgencyBadge({ urgency }: { urgency: Urgency | null }) {
       )}
     >
       {urgencyLabel(urgency)}
+    </span>
+  );
+}
+
+export function AutoDispatchApprovalBadge({
+  autoDispatched,
+  managerApproved,
+}: {
+  autoDispatched?: boolean;
+  managerApproved?: boolean;
+}) {
+  if (!autoDispatched) return null;
+
+  if (!managerApproved) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+        <Zap className="h-3 w-3" />
+        Auto · Needs approval
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+      <ShieldCheck className="h-3 w-3" />
+      Auto · Approved
     </span>
   );
 }

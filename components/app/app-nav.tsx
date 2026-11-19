@@ -9,6 +9,7 @@ import {
   HardHat,
   Landmark,
   MessageCircle,
+  Settings,
   Menu,
   LogOut,
 } from "lucide-react";
@@ -21,6 +22,8 @@ import {
   SheetTrigger,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { NotificationBell } from "@/components/app/notification-bell";
+import type { DashboardAlert } from "@/lib/db/queries";
 import { cn } from "@/lib/utils";
 
 const links = [
@@ -29,6 +32,7 @@ const links = [
   { href: "/dashboard/contractors", label: "Contractors", icon: HardHat },
   { href: "/dashboard/landlords", label: "Landlords", icon: Landmark },
   { href: "/dashboard/channels", label: "Channels", icon: MessageCircle },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
@@ -89,30 +93,41 @@ export function DesktopSidebar({
   );
 }
 
-export function MobileTopbar({ agencyName }: { agencyName: string }) {
+export function MobileTopbar({
+  agencyName,
+  alerts = [],
+  scopeKey = "default",
+}: {
+  agencyName: string;
+  alerts?: DashboardAlert[];
+  scopeKey?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex items-center justify-between border-b border-border bg-card/60 px-4 py-3 backdrop-blur lg:hidden">
       <Logo />
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger
-          render={<Button variant="ghost" size="icon" aria-label="Menu" />}
-        >
-          <Menu className="h-5 w-5" />
-        </SheetTrigger>
-        <SheetContent side="left" className="w-72 p-4">
-          <SheetTitle className="px-2 text-sm font-semibold">{agencyName}</SheetTitle>
-          <div className="mt-6">
-            <NavLinks onNavigate={() => setOpen(false)} />
-          </div>
-          <form action={signOutAction} className="mt-6">
-            <Button variant="ghost" size="sm" className="w-full justify-start text-muted-foreground">
-              <LogOut className="h-4 w-4" />
-              Sign out
-            </Button>
-          </form>
-        </SheetContent>
-      </Sheet>
+      <div className="flex items-center gap-1">
+        <NotificationBell alerts={alerts} scopeKey={scopeKey} />
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetTrigger
+            render={<Button variant="ghost" size="icon" aria-label="Menu" />}
+          >
+            <Menu className="h-5 w-5" />
+          </SheetTrigger>
+          <SheetContent side="left" className="w-72 p-4">
+            <SheetTitle className="px-2 text-sm font-semibold">{agencyName}</SheetTitle>
+            <div className="mt-6">
+              <NavLinks onNavigate={() => setOpen(false)} />
+            </div>
+            <form action={signOutAction} className="mt-6">
+              <Button variant="ghost" size="sm" className="w-full justify-start text-muted-foreground">
+                <LogOut className="h-4 w-4" />
+                Sign out
+              </Button>
+            </form>
+          </SheetContent>
+        </Sheet>
+      </div>
     </div>
   );
 }

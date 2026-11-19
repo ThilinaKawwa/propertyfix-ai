@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { Landmark, Mail } from "lucide-react";
 import { listLandlords } from "@/lib/db/queries";
+import { getSiteUrl } from "@/lib/site-url";
 import { CopyLink, OpenLink } from "@/components/app/copy-link";
 
 export const metadata: Metadata = { title: "Landlords" };
 
 export default async function LandlordsPage() {
-  const landlords = await listLandlords();
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const [landlords, site] = await Promise.all([listLandlords(), getSiteUrl()]);
 
   return (
     <div className="mx-auto max-w-4xl">

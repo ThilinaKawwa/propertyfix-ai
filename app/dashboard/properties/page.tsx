@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { Building2 } from "lucide-react";
 import { listProperties } from "@/lib/db/queries";
+import { getSiteUrl } from "@/lib/site-url";
 import { AddPropertyForm } from "@/components/app/add-property-form";
 import { CopyLink, OpenLink } from "@/components/app/copy-link";
 
 export const metadata: Metadata = { title: "Properties" };
 
 export default async function PropertiesPage() {
-  const properties = await listProperties();
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const [properties, site] = await Promise.all([listProperties(), getSiteUrl()]);
 
   return (
     <div className="mx-auto max-w-4xl">

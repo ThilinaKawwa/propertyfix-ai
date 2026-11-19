@@ -5,20 +5,97 @@ import {
   Clock3,
   AlertTriangle,
   CheckCircle2,
-  ArrowRight,
-  MessageCircle,
+  Zap,
 } from "lucide-react";
-import { getDashboardMetrics, listProperties } from "@/lib/db/queries";
-import { StatusBadge, UrgencyBadge } from "@/components/app/badges";
-import { timeAgo } from "@/lib/format";
+import {
+  getDashboardMetrics,
+  getSessionContext,
+  listContractors,
+  listProperties,
+} from "@/lib/db/queries";
+import {
+  TicketsTable,
+  type TicketListItem,
+} from "@/components/app/tickets-table";
+import { formatCurrency, statusLabel, urgencyLabel } from "@/lib/format";
+import {
+  buildTriageInsights,
+  extractTicketIssueTags,
+} from "@/lib/triage-insights";
 
 export const metadata: Metadata = { title: "Tickets" };
 
 export default async function DashboardPage() {
-  const [{ open, pending, urgent, resolved, tickets }, properties] =
-    await Promise.all([getDashboardMetrics(), listProperties()]);
+  const [
+    { open, pending, urgent, resolved, tickets },
+    properties,
+    contractors,
+    { agency },
+  ] = await Promise.all([
+    getDashboardMetrics(),
+    listProperties(),
+    listContractors(),
+    getSessionContext(),
+  ]);
 
   const propMap = new Map(properties.map((p) => [p.id, p]));
+  const contractorMap = new Map(contractors.map((c) => [c.id, c]));
+  const insights = buildTriageInsights(tickets);
+
+  const ticketItems: TicketListItem[] = tickets.map((t) => {
+    const prop = propMap.get(t.property_id);
+    const contractor =
+      (t.assigned_contractor_id && contractorMap.get(t.assigned_contractor_id)) ||
+      (t.suggested_contractor_id && contractorMap.get(t.suggested_contractor_id)) ||
+      null;
+    const propertyLabel = prop
+      ? `${prop.unit_label ? `${prop.unit_label} · ` : ""}${prop.address_line}`
+      : "Unknown property";
+    const title = t.title ?? "New maintenance report";
+
+    return {
+      id: t.id,
+      title,
+      propertyLabel,
+      addressLine: prop?.address_line ?? "",
+      unitLabel: prop?.unit_label ?? null,
+      tenantName: t.tenant_name,
+      channel: t.channel,
+      urgency: t.urgency,
+      status: t.status,
+      autoDispatched: Boolean(t.auto_dispatched),
+      managerApproved: Boolean(t.manager_approved),
+      estimatedCost:
+        typeof t.estimated_cost === "number" && Number.isFinite(t.estimated_cost)
+          ? t.estimated_cost
+          : null,
+      issueTags: extractTicketIssueTags(t),
+      createdAt: t.created_at,
+      exportRow: {
+        id: t.id,
+        title,
+        property: propertyLabel,
+        landlord: prop?.landlord_name ?? prop?.landlord_email ?? "",
+        status: statusLabel[t.status] ?? t.status,
+        urgency: t.urgency ? urgencyLabel(t.urgency) : "",
+        trade: t.trade ?? "",
+        risk: t.risk ?? "",
+        estimatedCost:
+          typeof t.estimated_cost === "number" &&
+          Number.isFinite(t.estimated_cost)
+            ? formatCurrency(t.estimated_cost)
+            : "",
+        contractor: contractor ? `${contractor.name} (${contractor.trade})` : "",
+        channel: t.channel,
+        tenantName: t.tenant_name ?? "",
+        tenantContact: t.tenant_contact ?? prop?.tenant_phone ?? "",
+        accessNotes: t.access_notes ?? "",
+        summary: t.summary ?? "",
+        createdAt: t.created_at,
+        updatedAt: t.updated_at,
+      },
+    };
+  });
 
   const cards = [
     { label: "Open jobs", value: open, icon: Inbox, tone: "text-foreground" },
@@ -36,6 +113,17 @@ export default async function DashboardPage() {
             Every reported issue, triaged and ready for action.
           </p>
         </div>
+        <Link
+          href="/dashboard/settings"
+          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+        >
+          <Zap
+            className={`h-3.5 w-3.5 ${
+              agency?.auto_dispatch_enabled ? "text-primary" : "text-muted-foreground"
+            }`}
+          />
+          Auto-dispatch: {agency?.auto_dispatch_enabled ? "On" : "Off"}
+        </Link>
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -45,79 +133,18 @@ export default async function DashboardPage() {
               <span className="text-sm text-muted-foreground">{c.label}</span>
               <c.icon className={`h-4 w-4 ${c.tone}`} />
             </div>
-            <div className="mt-3 text-3xl font-semibold tracking-tight">{c.value}</div>
+            <div className="mt-3 text-3xl font-semibold tracking-[-0.03em] tabular-nums">
+              {c.value}
+            </div>
           </div>
         ))}
       </div>
 
-      <div className="mt-8 overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="border-b border-border px-5 py-4">
-          <h2 className="text-sm font-semibold">All tickets</h2>
-        </div>
-
-        {tickets.length === 0 ? (
-          <EmptyState hasProperties={properties.length > 0} />
-        ) : (
-          <ul className="divide-y divide-border">
-            {tickets.map((t) => {
-              const prop = propMap.get(t.property_id);
-              return (
-                <li key={t.id}>
-                  <Link
-                    href={`/dashboard/tickets/${t.id}`}
-                    className="flex items-center gap-4 px-5 py-4 transition-colors hover:bg-secondary/40"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">
-                        {t.title ?? "New maintenance report"}
-                      </p>
-                      <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                        {t.channel === "whatsapp" && (
-                          <MessageCircle className="h-3 w-3 shrink-0 text-primary" />
-                        )}
-                        <span className="truncate">
-                          {prop
-                            ? `${prop.unit_label ? prop.unit_label + " · " : ""}${prop.address_line}`
-                            : "Unknown property"}{" "}
-                          · {timeAgo(t.created_at)}
-                        </span>
-                      </p>
-                    </div>
-                    <div className="hidden sm:block">
-                      <UrgencyBadge urgency={t.urgency} />
-                    </div>
-                    <StatusBadge status={t.status} />
-                    <ArrowRight className="h-4 w-4 text-muted-foreground" />
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function EmptyState({ hasProperties }: { hasProperties: boolean }) {
-  return (
-    <div className="px-5 py-16 text-center">
-      <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-secondary text-muted-foreground">
-        <Inbox className="h-6 w-6" />
-      </div>
-      <p className="mt-4 text-sm font-medium">No tickets yet</p>
-      <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-        {hasProperties
-          ? "Share a property's tenant report link to receive your first AI-triaged ticket."
-          : "Add a property first, then share its tenant report link to start receiving tickets."}
-      </p>
-      <Link
-        href={hasProperties ? "/dashboard/properties" : "/dashboard/properties"}
-        className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-      >
-        Go to properties
-        <ArrowRight className="h-3.5 w-3.5" />
-      </Link>
+      <TicketsTable
+        items={ticketItems}
+        hasProperties={properties.length > 0}
+        insights={insights}
+      />
     </div>
   );
 }

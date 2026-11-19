@@ -12,6 +12,7 @@ export type MessageRole = "tenant" | "ai" | "system";
 export interface Agency {
   id: string;
   name: string;
+  auto_dispatch_enabled?: boolean;
   created_at: string;
 }
 
@@ -66,6 +67,9 @@ export interface Ticket {
   landlord_summary: string | null;
   status_token: string;
   dispatch_token: string | null;
+  auto_dispatched?: boolean;
+  manager_approved?: boolean;
+  estimated_cost?: number | null;
   channel: "web" | "whatsapp";
   created_at: string;
   updated_at: string;
@@ -73,6 +77,15 @@ export interface Ticket {
 
 export interface TicketMessage {
   role: MessageRole;
+  content: string;
+  created_at: string;
+}
+
+export interface TicketInternalNote {
+  id: string;
+  ticket_id: string;
+  agency_id: string;
+  author_name: string;
   content: string;
   created_at: string;
 }

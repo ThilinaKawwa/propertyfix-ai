@@ -11,7 +11,15 @@ import {
   MapPin,
 } from "lucide-react";
 import { getTicketDetail } from "@/lib/db/queries";
-import { StatusBadge, UrgencyBadge } from "@/components/app/badges";
+import { getSiteUrl } from "@/lib/site-url";
+import {
+  AutoDispatchApprovalBadge,
+  StatusBadge,
+  UrgencyBadge,
+} from "@/components/app/badges";
+import { EstimatedCostCard } from "@/components/app/estimated-cost-card";
+import { InternalNotes } from "@/components/app/internal-notes";
+import { StatusTimeline } from "@/components/app/status-timeline";
 import { TicketActions } from "@/components/app/ticket-actions";
 import { publicUrl, formatDateTime } from "@/lib/format";
 
@@ -23,12 +31,20 @@ export default async function TicketPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const detail = await getTicketDetail(id);
+  const [detail, site] = await Promise.all([getTicketDetail(id), getSiteUrl()]);
   if (!detail) notFound();
 
-  const { ticket, property, messages, attachments, activity, contractors, suggested } =
-    detail;
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const {
+    ticket,
+    property,
+    messages,
+    notes,
+    attachments,
+    activity,
+    contractors,
+    suggested,
+    assigned,
+  } = detail;
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -52,13 +68,19 @@ export default async function TicketPage({
               : "Unknown property"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <AutoDispatchApprovalBadge
+            autoDispatched={ticket.auto_dispatched}
+            managerApproved={ticket.manager_approved}
+          />
           <UrgencyBadge urgency={ticket.urgency} />
           <StatusBadge status={ticket.status} />
         </div>
       </div>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+      <StatusTimeline ticket={ticket} activity={activity} />
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         {/* Left: AI ticket + transcript */}
         <div className="space-y-6">
           {/* AI ticket card */}
@@ -174,6 +196,8 @@ export default async function TicketPage({
               })}
             </div>
           </div>
+
+          <InternalNotes ticketId={ticket.id} initialNotes={notes} />
         </div>
 
         {/* Right: actions + activity */}
@@ -182,7 +206,13 @@ export default async function TicketPage({
             ticket={ticket}
             contractors={contractors}
             suggestedId={ticket.suggested_contractor_id}
+            assignedContractorName={assigned?.name ?? null}
             site={site}
+          />
+
+          <EstimatedCostCard
+            ticketId={ticket.id}
+            initialCost={ticket.estimated_cost ?? null}
           />
 
           <div className="rounded-2xl border border-border bg-card p-6">
