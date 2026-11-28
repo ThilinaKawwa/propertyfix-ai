@@ -10,7 +10,7 @@ import {
   Clock,
   MapPin,
 } from "lucide-react";
-import { getTicketDetail } from "@/lib/db/queries";
+import { getSessionContext, getTicketDetail } from "@/lib/db/queries";
 import { getSiteUrl } from "@/lib/site-url";
 import {
   AutoDispatchApprovalBadge,
@@ -18,9 +18,11 @@ import {
   UrgencyBadge,
 } from "@/components/app/badges";
 import { EstimatedCostCard } from "@/components/app/estimated-cost-card";
+import { ExportTicketPdf } from "@/components/app/export-ticket-pdf";
 import { InternalNotes } from "@/components/app/internal-notes";
 import { StatusTimeline } from "@/components/app/status-timeline";
 import { TicketActions } from "@/components/app/ticket-actions";
+import { TicketConversation } from "@/components/app/ticket-conversation";
 import { publicUrl, formatDateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Ticket" };
@@ -31,7 +33,11 @@ export default async function TicketPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [detail, site] = await Promise.all([getTicketDetail(id), getSiteUrl()]);
+  const [detail, site, { agency }] = await Promise.all([
+    getTicketDetail(id),
+    getSiteUrl(),
+    getSessionContext(),
+  ]);
   if (!detail) notFound();
 
   const {
@@ -48,13 +54,28 @@ export default async function TicketPage({
 
   return (
     <div className="mx-auto max-w-5xl">
-      <Link
-        href="/dashboard"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Back to tickets
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to tickets
+        </Link>
+
+        <ExportTicketPdf
+          data={{
+            agencyName: agency?.name ?? "PropertyFix AI",
+            ticket,
+            property,
+            assignedContractor: assigned,
+            suggestedContractor: suggested,
+            messages,
+            attachments,
+            activity,
+          }}
+        />
+      </div>
 
       <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -148,54 +169,19 @@ export default async function TicketPage({
             </div>
           )}
 
-          {/* Transcript */}
-          <div className="rounded-2xl border border-border bg-card p-6">
-            <h3 className="text-sm font-semibold">Conversation</h3>
-            <div className="mt-4 space-y-3">
-              {messages.length === 0 && (
-                <p className="text-sm text-muted-foreground">No messages yet.</p>
-              )}
-              {messages.map((m, i) => {
-                const isTenant = m.role === "tenant";
-                if (m.role === "system") {
-                  return (
-                    <p key={i} className="text-center text-xs text-muted-foreground">
-                      {m.content}
-                    </p>
-                  );
-                }
-                return (
-                  <div
-                    key={i}
-                    className={`flex items-end gap-2 ${isTenant ? "flex-row-reverse" : ""}`}
-                  >
-                    <span
-                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${
-                        isTenant
-                          ? "bg-signal/10 text-signal"
-                          : "bg-primary/10 text-primary"
-                      }`}
-                    >
-                      {isTenant ? (
-                        <User className="h-3.5 w-3.5" />
-                      ) : (
-                        <Bot className="h-3.5 w-3.5" />
-                      )}
-                    </span>
-                    <div
-                      className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm ${
-                        isTenant
-                          ? "rounded-br-sm bg-signal text-signal-foreground"
-                          : "rounded-bl-sm bg-secondary"
-                      }`}
-                    >
-                      {m.content}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          {/* Maintenance chat + Quick Reply */}
+          <TicketConversation
+            ticketId={ticket.id}
+            initialMessages={messages}
+            tenantName={ticket.tenant_name}
+            propertyLabel={
+              property
+                ? `${property.unit_label ? `${property.unit_label}, ` : ""}${property.address_line}`
+                : null
+            }
+            assignedContractorName={assigned?.name ?? suggested?.name ?? null}
+            trade={ticket.trade}
+          />
 
           <InternalNotes ticketId={ticket.id} initialNotes={notes} />
         </div>

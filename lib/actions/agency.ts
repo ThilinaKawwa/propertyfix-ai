@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getTicketDetail } from "@/lib/db/queries";
 import { generateLandlordSummary } from "@/lib/ai/triage";
 import { pf_token } from "@/lib/token";
-import type { TicketInternalNote } from "@/lib/types";
+import type { TicketInternalNote, TicketMessage } from "@/lib/types";
 
 export interface ActionState {
   error?: string;
@@ -422,4 +422,77 @@ export async function deleteInternalNote(
 
   revalidatePath(`/dashboard/tickets/${ticketId}`);
   return { ok: true };
+}
+
+export async function sendManagerMessage(
+  ticketId: string,
+  rawContent: string,
+): Promise<{ error?: string; ok?: boolean; message?: TicketMessage }> {
+  const content = rawContent.trim();
+  if (!content) return { error: "Write or pick a reply before sending." };
+  if (content.length > 2000) {
+    return { error: "Replies must be 2,000 characters or fewer." };
+  }
+
+  const supabase = await createClient();
+  const aid = await agencyId();
+  if (!aid) return { error: "No agency found." };
+
+  const { data: ticket } = await supabase
+    .from("pf_tickets")
+    .select("id")
+    .eq("id", ticketId)
+    .eq("agency_id", aid)
+    .maybeSingle();
+
+  if (!ticket) return { error: "Ticket not found." };
+
+  const now = new Date().toISOString();
+  let role: TicketMessage["role"] = "manager";
+
+  let { error } = await supabase.from("pf_ticket_messages").insert({
+    ticket_id: ticketId,
+    role,
+    content,
+    created_at: now,
+  });
+
+  // Fallback gracefully if a legacy Supabase table enforces role IN ('tenant','ai','system').
+  if (error && /check constraint|role/i.test(error.message)) {
+    role = "ai";
+    const retry = await supabase.from("pf_ticket_messages").insert({
+      ticket_id: ticketId,
+      role,
+      content,
+      created_at: now,
+    });
+    error = retry.error;
+  }
+
+  if (error) return { error: error.message };
+
+  await Promise.all([
+    supabase
+      .from("pf_tickets")
+      .update({ updated_at: now })
+      .eq("id", ticketId)
+      .eq("agency_id", aid),
+    supabase.from("pf_activity_log").insert({
+      ticket_id: ticketId,
+      agency_id: aid,
+      actor: "manager",
+      action: "replied_to_tenant",
+      meta: { channel: "chat" },
+    }),
+  ]);
+
+  revalidatePath(`/dashboard/tickets/${ticketId}`);
+  return {
+    ok: true,
+    message: {
+      role,
+      content,
+      created_at: now,
+    },
+  };
 }

@@ -7,7 +7,7 @@ export type TicketStatus =
 
 export type Urgency = "low" | "medium" | "urgent";
 
-export type MessageRole = "tenant" | "ai" | "system";
+export type MessageRole = "tenant" | "ai" | "manager" | "system";
 
 export interface Agency {
   id: string;

@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  allowedDevOrigins: ["*.run.app", "localhost", "127.0.0.1"],
   turbopack: {
     root: __dirname,
   },
